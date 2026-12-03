@@ -130,11 +130,9 @@ The authoring prompt covers genre and influences, concrete instruments, mood,
 vocal gender and tone, language, key/scale, and tempo—not just the short specs
 line. Resolved production choices take precedence over reference/template hints.
 
-For pad-led trance with sparse whispers or wordless vocals, engine prompts keep
-the main sections beat-driven, leave room for evolving pads and long instrumental
-passages, and use one voice unless the song specifies a choir.
-The MiniMax caption includes the target length when supplied; it is not a
-guarantee of rendered length.
+Engine captions use the supplied genre, instruments, vocal direction, meter
+and arrangement rather than adding genre-specific defaults. MiniMax captions
+carry the target length when supplied; it does not guarantee rendered length.
 
 Edit this prompt under **Settings → LLM Prompts → Engine Prompts (YuE2 & MiniMax)**.
 Your saved prompt edits are preserved. Existing saved song/take prompts are not
