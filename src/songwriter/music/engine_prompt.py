@@ -67,6 +67,7 @@ _ARC_RE = re.compile(r"suggested arc\b", re.I)
 _SECTION_TAG_RE = re.compile(r"\[[^\]]+\]")
 _BPM_RE = re.compile(r"\b\d{2,3}\s*bpm\b", re.I)
 _TRANCE_RE = re.compile(r"\b(?:psy)?trance\b", re.I)
+_PAD_RE = re.compile(r"\bpads?\b", re.I)
 _SPARSE_VOCAL_RE = re.compile(r"\b(?:sparse|whisper\w*|wordless)\b", re.I)
 _CHORAL_RE = re.compile(r"\b(?:choirs?|choral|chorales?|vocal ensembles?|backing vocals?|stacked harmon\w*)\b", re.I)
 _NO_CHORAL_RE = re.compile(r"\b(?:no|without|avoid)\s+(?:a\s+)?" + _CHORAL_RE.pattern, re.I)
@@ -78,17 +79,19 @@ _SPARSE_TRANCE_VOCAL = "Sparse solo whispers or wordless solo tones between tran
 
 
 def _is_sparse_vocal_trance(song: SongGeneration) -> bool:
-    # An explicit producer choice of choral backing is not the same as an LLM
-    # elaborating “wordless vocals” into a choir in the resolved description.
-    vocal_choice = song.answers.get("vocal") or song.answers.get("vocal_style") or ""
-    vocal = vocal_choice or song.vocal
-    if not vocal_choice and vocal.strip().lower() in {"", "melodic lead", "lead vocal"}:
-        vocal = f"{song.brief} {song.style}"
+    production = f"{song.brief}\n{song.style}"
+    vocal = song.answers.get("vocal") or song.answers.get("vocal_style") or song.vocal
+    # Respect existing vocal choices, whether supplied in a structured field
+    # or in the brief. Only discard choir directions introduced downstream.
+    vocal_context = f"{vocal}\n{production}"
+    if vocal.strip().lower() in {"", "melodic lead", "lead vocal"}:
+        vocal = production
     return bool(
         not song.instrumental
         and (_TRANCE_RE.search(song.genre) or _TRANCE_RE.search(song.subgenre))
+        and (_PAD_RE.search(production) or any(_PAD_RE.search(name) for name in song.instruments))
         and _SPARSE_VOCAL_RE.search(vocal)
-        and not _CHORAL_RE.search(_NO_CHORAL_RE.sub("", vocal_choice))
+        and not _CHORAL_RE.search(_NO_CHORAL_RE.sub("", vocal_context))
     )
 
 

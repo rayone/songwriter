@@ -66,11 +66,27 @@ def test_cinematic_trance_keeps_the_groove_and_space_for_sparse_solo_vocals(monk
     assert not result.instrumental
 
 
-def test_structured_choir_request_is_not_replaced_by_sparse_trance_default():
+@pytest.mark.parametrize("source", ["vocal", "answer", "brief"])
+def test_explicit_choir_is_not_replaced_by_sparse_trance_default(monkeypatch, source):
+    monkeypatch.setattr(prompt_templates, "get_template", lambda key: prompt_templates._DEFAULTS[key][1])
     vocal = "sparse wordless choir vocals"
-    song = SongGeneration(genre="Trance", vocal=vocal, answers={"vocal": vocal})
-    result = EnginePromptBuilder().build(song)
-    assert vocal in result.engine_prompts["yue2"]
+    song = SongGeneration(genre="Trance", instruments=["analog synth pads"])
+    if source == "vocal":
+        song.vocal = vocal
+    elif source == "answer":
+        song.answers = {"vocal": vocal}
+    else:
+        song.brief = f"Use {vocal} in the breakdown."
+
+    def chat(*_, **__):
+        return json.dumps({
+            "minimax": {"harmony_backing": "A quiet wordless choir accompanies the breakdown."},
+            "yue2": ["wordless choir"],
+        })
+
+    result = EnginePromptBuilder(chat).build(song)
+    assert "wordless choir" in result.engine_prompts["yue2"]
+    assert "quiet wordless choir" in result.engine_prompts["minimax"]
     assert "No choir" not in result.engine_prompts["minimax"]
 
 
@@ -78,7 +94,21 @@ def test_no_choir_producer_answer_keeps_sparse_vocal_trance():
     song = SongGeneration(
         genre="Electronic", subgenre="Progressive Trance",
         vocal="sparse whispers, no choir", answers={"vocal": "sparse whispers, no choir"},
+        instruments=["analog synth pads"],
     )
     result = EnginePromptBuilder().build(song)
     assert "No choir" in result.engine_prompts["minimax"]
     assert "sparse solo whispered vocals" in result.engine_prompts["yue2"]
+
+
+def test_sparse_vocals_do_not_replace_a_non_pad_trance_arrangement():
+    song = SongGeneration(
+        genre="Trance", vocal="sparse whispers",
+        brief="Build around a plucked synth arpeggio, with no sustained chords.",
+        instruments=["plucked synth arpeggio"],
+    )
+    result = EnginePromptBuilder().build(song)
+    assert "plucked synth arpeggio" in result.engine_prompts["minimax"]
+    assert "synth pads" not in result.engine_prompts["minimax"]
+    assert "plucked synth arpeggio" in result.engine_prompts["yue2"]
+    assert "synth pads" not in result.engine_prompts["yue2"]
