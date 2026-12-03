@@ -214,6 +214,9 @@ _DEFAULTS: dict[str, tuple[str, str, list[str], str]] = {
         "- subgenre/influences: {subgenre}\n"
         "- lyrics language: {language}\n"
         "- tempo: {bpm} BPM\n"
+        "- meter: {time_signature}\n"
+        "- target arrangement length: {duration}\n"
+        "- instruments: {instruments}\n"
         "- key: {music_key} {scale}\n"
         "- vocal: {vocal}\n\n"
         "WRITER'S DECISIONS & PRODUCER ANSWERS\n"
@@ -221,6 +224,11 @@ _DEFAULTS: dict[str, tuple[str, str, list[str], str]] = {
         "REFERENCE MATERIAL from a comparable production template. Use it for register and\n"
         "level of detail. Describe THIS song; do not copy these sentences.\n"
         "{reference}\n\n"
+        "Treat story and film references as mood and texture, not as instructions to replace the genre's groove. "
+        "For trance, keep the kick and bass driving the main sections, with pads carrying breaks and transitions. "
+        "Sustain the requested arrangement length with instrumental development even if there are few lyric lines. "
+        "Whispers or wordless tones do not imply a choir. Use a single voice for that delivery unless ensemble "
+        "vocals were specifically requested. Do not change sparse vocals into a prominent sung lead.\n\n"
         "Produce the following in JSON:\n\n"
         "1. \"minimax\": one entry per field below. Each is 2-4 sentences of specific\n"
         "   production description written for this brief: name instruments, frequency\n"
@@ -249,6 +257,7 @@ _DEFAULTS: dict[str, tuple[str, str, list[str], str]] = {
         [
             "title", "brief", "story", "style", "genre", "subgenre", "language",
             "bpm", "music_key", "scale", "vocal", "decisions", "reference", "field_list",
+            "time_signature", "duration", "instruments",
         ],
         "Authors production prompts for MiniMax Music 3 and concise style tags for "
         "YuE2 from the song brief, story, musical specs, and producer decisions. "

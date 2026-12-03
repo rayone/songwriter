@@ -66,6 +66,63 @@ VOCAL_FIELDS = ("vocal_gender_timbre", "vocal_style", "harmony_backing", "vocal_
 _ARC_RE = re.compile(r"suggested arc\b", re.I)
 _SECTION_TAG_RE = re.compile(r"\[[^\]]+\]")
 _BPM_RE = re.compile(r"\b\d{2,3}\s*bpm\b", re.I)
+_TRANCE_RE = re.compile(r"\b(?:psy)?trance\b", re.I)
+_SPARSE_VOCAL_RE = re.compile(r"\b(?:sparse|whisper\w*|wordless)\b", re.I)
+_CHORAL_RE = re.compile(r"\b(?:choirs?|choral|chorales?|vocal ensembles?|backing vocals?|stacked harmon\w*)\b", re.I)
+_NO_CHORAL_RE = re.compile(r"\b(?:no|without|avoid)\s+(?:a\s+)?" + _CHORAL_RE.pattern, re.I)
+_VOCAL_TAG_RE = re.compile(r"\b(?:vocals?|voices?|sing(?:er|ing)|whisper\w*|spoken|narrat\w*|duet)\b", re.I)
+
+_TRANCE_GROOVE = "Steady four-on-the-floor kick and offbeat synth bass drive the main sections."
+_TRANCE_PADS = "Wide, slowly evolving analog synth pads with spacious reverb sustain across sections."
+_SPARSE_TRANCE_VOCAL = "Sparse solo whispers or wordless solo tones between trance lifts"
+
+
+def _is_sparse_vocal_trance(song: SongGeneration) -> bool:
+    # An explicit producer choice of choral backing is not the same as an LLM
+    # elaborating “wordless vocals” into a choir in the resolved description.
+    vocal_choice = song.answers.get("vocal") or song.answers.get("vocal_style") or ""
+    vocal = vocal_choice or song.vocal
+    if not vocal_choice and vocal.strip().lower() in {"", "melodic lead", "lead vocal"}:
+        vocal = f"{song.brief} {song.style}"
+    return bool(
+        not song.instrumental
+        and (_TRANCE_RE.search(song.genre) or _TRANCE_RE.search(song.subgenre))
+        and _SPARSE_VOCAL_RE.search(vocal)
+        and not _CHORAL_RE.search(_NO_CHORAL_RE.sub("", vocal_choice))
+    )
+
+
+def _apply_sparse_trance_arrangement(fields: dict[str, str], song: SongGeneration) -> None:
+    # Preserve compatible scene and texture prose, but do not let it smuggle in
+    # ensemble vocals from a template or from the prompt author's draft.
+    for key, text in list(fields.items()):
+        if key != "basic_attributes" and (_CHORAL_RE.search(text) or _VOCAL_TAG_RE.search(text)):
+            del fields[key]
+    target = f"Target about {song.duration_hint_sec} seconds. " if song.duration_hint_sec else ""
+    groove = _TRANCE_GROOVE
+    if song.time_signature != "4/4":
+        groove = f"A steady kick and offbeat synth bass drive the main sections in {song.time_signature}."
+    fields.update(
+        groove_foundation=f"{groove} Let the pads carry the breakdown, then bring back the kick and bass.",
+        instrument_lifecycle=(
+            f"Primary: {_TRANCE_PADS}\n"
+            f"Secondary: {target}Leave extended instrumental passages for the intro, build, breakdown and outro. "
+            "Continue the arrangement after the last lyric; do not use lyric count to set the length."
+        ),
+        vocal_style=f"{_SPARSE_TRANCE_VOCAL}. Use the supplied lyrics for whispered phrases; leave the lifts instrumental.",
+        harmony_backing="One voice only. No choir, stacked harmonies or backing vocals.",
+    )
+    fields["vocal_gender_timbre"] = "One soft, airy voice, set behind the synth pads."
+    fields["vocal_fx"] = "A spacious reverb tail on the solo voice, without doubling or layering."
+
+
+def _sparse_trance_tags(tags: list[str], time_signature: str) -> list[str]:
+    return [
+        "four-on-the-floor kick" if time_signature == "4/4" else "steady kick",
+        "offbeat synth bass", "evolving analog synth pads",
+        "extended instrumental sections", "sparse solo whispered vocals", "wordless solo tones",
+        *(tag for tag in clean_yue2_tags(tags) if not (_VOCAL_TAG_RE.search(tag) or _CHORAL_RE.search(tag))),
+    ]
 
 
 def split_groove(content: str | None) -> tuple[str, str]:
@@ -325,6 +382,7 @@ class EnginePromptBuilder:
         use_model_resolved = song.author_engine_prompt if use_model is None else bool(use_model)
         inputs = template_inputs(segments or {})
         instrumental = song.instrumental
+        sparse_trance = _is_sparse_vocal_trance(song)
         resolved_bpm = int(song.bpm or 90)
 
         attributes = basic_attributes(
@@ -342,7 +400,7 @@ class EnginePromptBuilder:
 
         authored: dict[str, Any] | None = None
         if use_model_resolved and self.chat is not None:
-            authored = self._author(song, inputs, instrumental)
+            authored = self._author(song, inputs, instrumental, sparse_trance)
 
         if authored:
             for key, value in (authored.get("minimax") or {}).items():
@@ -387,6 +445,8 @@ class EnginePromptBuilder:
             song.vocal = "instrumental"
             for key in VOCAL_FIELDS:
                 fields.pop(key, None)
+        elif sparse_trance:
+            song.vocal = _SPARSE_TRANCE_VOCAL
         else:
             cur_vocal = str(song.vocal or "").strip()
             auth_vocal = str((authored or {}).get("vocal") or "").strip()
@@ -434,6 +494,8 @@ class EnginePromptBuilder:
                     )
 
         fields = self._augment_sparse_fields(fields, song, inputs, instrumental)
+        if sparse_trance:
+            _apply_sparse_trance_arrangement(fields, song)
 
         genre = str(song.genre or "Pop").strip()
         subgenre = str(song.subgenre or "").strip()
@@ -444,16 +506,22 @@ class EnginePromptBuilder:
         yue2_tags = list((authored or {}).get("yue2") or [])
         if not yue2_tags:
             yue2_tags = self._fallback_tags(song, inputs, instrumental)
+        if sparse_trance:
+            yue2_tags = _sparse_trance_tags(yue2_tags, song.time_signature)
 
-        lead_inst = song.instruments[0] if song.instruments else None
+        lead_inst = song.instruments[0] if song.instruments and not sparse_trance else None
         bed_inst = song.instruments[1] if len(song.instruments) > 1 else None
+        groove = inputs.get("groove_foundation")
+        if sparse_trance:
+            bed_inst = "Evolving analog synth pads"
+            groove = "Four-on-the-floor kick" if song.time_signature == "4/4" else "Steady kick"
         songbench_prompt = render_songbench(
             genre=genre,
             mood=song.moods[0] if song.moods else None,
             lead=lead_inst,
             bed=bed_inst,
-            groove=inputs.get("groove_foundation"),
-            vocal=song.vocal,
+            groove=groove,
+            vocal="sparse solo vocals" if sparse_trance else song.vocal,
             bpm=resolved_bpm,
         )
 
@@ -473,6 +541,7 @@ class EnginePromptBuilder:
         song: SongGeneration,
         inputs: dict[str, str],
         instrumental: bool,
+        sparse_trance: bool,
     ) -> dict[str, Any] | None:
         """Ask the model to write the engine prompt for *this* song."""
         wanted = [
@@ -496,6 +565,8 @@ class EnginePromptBuilder:
         raw_vocal = str(song.vocal or "").strip()
         if instrumental:
             vocal_desc = "instrumental, no vocals (strictly no vocal or voice descriptors)"
+        elif sparse_trance:
+            vocal_desc = _SPARSE_TRANCE_VOCAL
         elif raw_vocal.lower() == "duet":
             vocal_desc = "Duet (Singer A Male and Singer B Female with trading verses and chorus harmonies)"
         elif raw_vocal:
@@ -515,6 +586,9 @@ class EnginePromptBuilder:
             "music_key": str(song.key or "C").strip(),
             "scale": str(song.scale or "major").strip(),
             "vocal": vocal_desc,
+            "time_signature": song.time_signature,
+            "duration": f"{song.duration_hint_sec} seconds" if song.duration_hint_sec else "not specified",
+            "instruments": ", ".join(song.instruments) or "follow the brief",
             "decisions": decisions or "- none recorded",
             "reference": reference,
             "field_list": field_list,
